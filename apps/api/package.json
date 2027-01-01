@@ -1,0 +1,47 @@
+{
+  "name": "api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "argon2": "^0.45",
+    "cookie-parser": "^1",
+    "cors": "^2",
+    "dotenv": "^17",
+    "exceljs": "^4",
+    "express": "^5",
+    "express-rate-limit": "^8",
+    "helmet": "^8",
+    "jsonwebtoken": "^9",
+    "pdfkit": "^0",
+    "qrcode": "^1",
+    "socket.io": "^4",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1",
+    "@types/cors": "^2",
+    "@types/express": "^5",
+    "@types/jsonwebtoken": "^9",
+    "@types/node": "^24",
+    "@types/pdfkit": "^0",
+    "@types/qrcode": "^1",
+    "@types/supertest": "^6",
+    "prisma": "^6.19.3",
+    "supertest": "^7",
+    "tsx": "^4",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2"
+  }
+}

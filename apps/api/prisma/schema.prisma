@@ -1,0 +1,19 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organisation {
+  id        String   @id @default(cuid())
+  name      String
+  type      String
+  city      String
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+}
+
+// TODO (Roll 21): add the other models from section A8 of the handoff
