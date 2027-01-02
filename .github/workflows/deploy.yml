@@ -1,16 +1,63 @@
+# Puts the backend on the AWS server after CI passes on main. Vercel deploys the frontend by itself.
+# Until the repository variable API_DOMAIN is set, this workflow is skipped (grey), not green.
 name: Deploy
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
-  api:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+  backend:
+    if: >-
+      vars.API_DOMAIN != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      IMAGE: ghcr.io/sabihametlo/tracechain-backend
     steps:
-      - name: Trigger Render
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Build the image and store it on GitHub
         env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK"; else echo "Hook not set"; fi
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$SHA" -t "$IMAGE:latest" backend
+          docker push --all-tags "$IMAGE"
+
+      - name: Update the AWS server
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOST: ${{ secrets.EC2_HOST }}
+          LOGIN: ${{ secrets.EC2_USER }}
+          KEY: ${{ secrets.EC2_SSH_KEY }}
+          HOST_KEY: ${{ secrets.EC2_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo "$HOST $HOST_KEY" > ~/.ssh/known_hosts
+          scp -i ~/.ssh/deploy_key deploy/docker-compose.prod.yml deploy/Caddyfile deploy/deploy.sh "$LOGIN@$HOST:tracechain/"
+          echo "$TOKEN" | ssh -i ~/.ssh/deploy_key "$LOGIN@$HOST" \
+            "docker login ghcr.io -u $GITHUB_ACTOR --password-stdin && bash tracechain/deploy.sh; result=\$?; docker logout ghcr.io; exit \$result"
+
+      - name: Check the live API
+        env:
+          API_DOMAIN: ${{ vars.API_DOMAIN }}
+        run: curl -fsS --retry 20 --retry-delay 6 --retry-all-errors "https://$API_DOMAIN/api/health"

@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
@@ -24,6 +28,32 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # A fresh database and Redis for every test run. These values are only for tests.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tracechain
+          POSTGRES_PASSWORD: tracechain
+          POSTGRES_DB: tracechain_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tracechain"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+    env:
+      DATABASE_URL: postgresql://tracechain:tracechain@localhost:5432/tracechain_test
+      REDIS_URL: redis://localhost:6379
+      WEB_URL: http://localhost:3000
+      JWT_ACCESS_SECRET: only-for-ci-tests-access-secret-0001
+      JWT_REFRESH_SECRET: only-for-ci-tests-refresh-secret-0002
+      SENSOR_API_KEY: only-for-ci-tests-sensor-key
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -34,7 +64,15 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - name: Create the test database tables
+        run: if [ -d prisma/migrations ]; then npx prisma migrate deploy; else echo "No migrations yet"; fi
       - run: npm test
+      - name: Check that the image for AWS builds and starts
+        run: |
+          docker build -t tracechain-backend .
+          docker run -d --name api --network host -e PORT=4100 -e DATABASE_URL -e REDIS_URL -e WEB_URL \
+            -e JWT_ACCESS_SECRET -e JWT_REFRESH_SECRET -e SENSOR_API_KEY tracechain-backend
+          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://localhost:4100/api/health || { docker logs api; exit 1; }
   ai-layer:
     runs-on: ubuntu-latest
     defaults:
