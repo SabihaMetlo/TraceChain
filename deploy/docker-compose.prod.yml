@@ -1,0 +1,58 @@
+# The live backend on the AWS server. For your own laptop, use docker-compose.yml in the main folder.
+name: tracechain
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  # Receives all traffic and adds HTTPS. The only service that is open to the internet.
+  caddy:
+    <<: *defaults
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Add API_DOMAIN to the .env file on the server}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+
+  # Our Express API. GitHub Actions builds this image.
+  backend:
+    <<: *defaults
+    image: ghcr.io/sabihametlo/tracechain-backend:latest
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      REDIS_URL: redis://redis:6379
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      - redis
+
+  # Rate limits and cached public pages. Nothing here needs a backup.
+  redis:
+    <<: *defaults
+    image: redis:8-alpine
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+
+  # Phase 6: the optional AI service goes here, without "ports".
+
+volumes:
+  caddy_data:
+  caddy_config:

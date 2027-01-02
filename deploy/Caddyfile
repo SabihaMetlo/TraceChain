@@ -1,0 +1,4 @@
+# Caddy gets the HTTPS certificate by itself. Live alerts (WebSocket) work without extra settings.
+{$API_DOMAIN} {
+	reverse_proxy backend:4000
+}
